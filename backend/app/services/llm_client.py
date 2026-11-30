@@ -225,6 +225,7 @@ def _chat_content(
     temperature: float,
     http: httpx.Client,
     timeout: Optional[float] = None,
+    retry_empty_at_tokens: Optional[int] = None,
 ) -> tuple[str, str]:
     wait = float(timeout) if timeout is not None else float(config.timeout_seconds)
     tokens = max(16, int(max_tokens))
@@ -279,11 +280,22 @@ def _chat_content(
             logger.warning("LLM chat %s", last_error)
             return "", last_error
         try:
-            content = _choice_content(response.json())
+            data = response.json()
+            content = _choice_content(data)
         except ValueError:
             logger.warning("LLM chat: response is not JSON")
             return "", "Ответ API не JSON"
         if not content:
+            choices = data.get("choices") if isinstance(data, dict) else None
+            first = choices[0] if isinstance(choices, list) and choices else None
+            finish_reason = first.get("finish_reason") if isinstance(first, dict) else None
+            logger.warning("LLM chat empty: finish_reason=%s, max_tokens=%s", finish_reason, tokens)
+            if finish_reason == "length":
+                last_error = "Модель исчерпала лимит ответа"
+                if _attempt == 0 and retry_empty_at_tokens and retry_empty_at_tokens > tokens:
+                    tokens = retry_empty_at_tokens
+                    continue
+                return "", last_error
             return "", "Пустой ответ модели"
         return content, ""
     return "", last_error or "Недостаточно кредитов OpenRouter — пополните счёт"
@@ -297,6 +309,7 @@ def complete_chat(
     temperature: float,
     client: Optional[httpx.Client] = None,
     timeout: Optional[float] = None,
+    retry_empty_at_tokens: Optional[int] = None,
 ) -> tuple[str, str]:
     url = chat_completions_url(config.base_url)
     if not url:
@@ -313,6 +326,7 @@ def complete_chat(
             temperature=temperature,
             http=http,
             timeout=wait,
+            retry_empty_at_tokens=retry_empty_at_tokens,
         )
     finally:
         if own:

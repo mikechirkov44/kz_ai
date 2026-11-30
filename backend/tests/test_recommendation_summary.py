@@ -3,11 +3,34 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
+import httpx
+import json
 from fastapi import HTTPException
 
 from app.schemas import RecommendationItem, RecommendationsResponse
 from app.services import recommendation_summary as summaries
 from app.services.llm_settings import LlmConfig
+from app.services.llm_client import complete_chat
+
+
+@pytest.mark.parametrize("finish_reason,expected_limits", [("length", [1200, 2800]), ("stop", [1200])])
+def test_summary_retry_only_when_empty_response_exhausts_tokens(finish_reason, expected_limits):
+    limits = []
+
+    def handler(request):
+        limits.append(json.loads(request.content)["max_completion_tokens"])
+        message = {"content": "" if len(limits) == 1 else '{"headline":"Сверьте остатки"}'}
+        return httpx.Response(200, json={"choices": [{"message": message, "finish_reason": finish_reason}]})
+
+    config = LlmConfig(True, "https://api.openai.com/v1", "test", "test", 10)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        content, error = complete_chat(
+            config, [{"role": "user", "content": "Synthetic example"}], max_tokens=1200,
+            temperature=0.2, client=client, retry_empty_at_tokens=2800,
+        )
+    assert limits == expected_limits
+    assert bool(content) == (finish_reason == "length")
+    assert bool(error) == (finish_reason != "length")
 
 
 def test_summary_is_reused_only_for_the_same_owner_and_inputs(monkeypatch):

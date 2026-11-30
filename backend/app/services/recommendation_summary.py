@@ -63,7 +63,8 @@ def recommendation_summary(snapshot: str, owner: UUID, config: LlmConfig) -> dic
                 if cached is not None:
                     return json.loads(cached)
                 raw, error = complete_chat(
-                    config, json.loads(payload), max_tokens=950, temperature=0.2, timeout=20,
+                    config, json.loads(payload), max_tokens=1200, temperature=0.2, timeout=25,
+                    retry_empty_at_tokens=2800,
                 )
                 report = parse_llm_report(raw)
                 if not llm_report_is_useful(report):
