@@ -392,6 +392,7 @@ class RecommendationsResponse(BaseModel):
     llm_error: Optional[str] = None
     summary: str = ""
     llm_report: Optional[LlmReportOut] = None
+    llm_snapshot: Optional[str] = None
 
 
 class CbrRatePoint(BaseModel):

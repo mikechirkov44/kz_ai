@@ -23,6 +23,7 @@ type Report = {
   llm_error?: string | null;
   summary?: string;
   llm_report?: LlmReport | null;
+  llm_snapshot?: string | null;
 };
 
 export default function RecommendationsPage() {
@@ -38,6 +39,7 @@ export default function RecommendationsPage() {
   const [error, setError] = useState("");
   const [llmReport, setLlmReport] = useState<LlmReport | null>(null);
   const [openClients, setOpenClients] = useState<string[]>([]);
+  const [commentsStatus, setCommentsStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const loadSeq = useRef(0);
 
   async function load() {
@@ -45,34 +47,27 @@ export default function RecommendationsPage() {
     setLoading(true);
     setEnriching(false);
     setError("");
+    setCommentsStatus("idle");
     try {
-      const query = new URLSearchParams();
+      const query = new URLSearchParams({ prepare_ai: "true" });
       if (sourceId) query.set("source_id", sourceId);
       const data = await api<Report>(`/api/v1/reports/recommendations?${query}`);
       if (seq !== loadSeq.current) return;
       setItems(data.items || []);
       setSummary(data.summary || "");
       setLlmStatus(data.llm_status || "off");
-      setLlmError("");
+      setLlmError(data.llm_error || "");
       setLlmReport(null);
       setOpenClients([]);
       setLoading(false);
-      if (!data.items?.length) return;
+      if (!data.llm_snapshot) return;
       setEnriching(true);
       try {
-        const enriched = await api<Report>("/api/v1/reports/recommendations/enrich?compact=true", {
+        const enriched = await api<Omit<Report, "items">>(
+          `/api/v1/reports/recommendations/summary?snapshot=${encodeURIComponent(data.llm_snapshot)}`, {
           method: "POST",
-          body: JSON.stringify(data),
         });
         if (seq !== loadSeq.current) return;
-        const keyOf = (item: Recommendation) => JSON.stringify([
-          item.details?.source_id, item.counterparty, item.type, item.action, item.article, item.title, item.message,
-        ]);
-        const comments = new Map(enriched.items.map((item) => [keyOf(item), item.llm_comment]));
-        setItems(data.items.map((item) => {
-          const comment = comments.get(keyOf(item));
-          return comment ? { ...item, llm_comment: comment } : item;
-        }));
         setSummary(enriched.summary || data.summary || "");
         setLlmStatus(enriched.llm_status || data.llm_status || "off");
         setLlmError(enriched.llm_error || "");
@@ -90,6 +85,23 @@ export default function RecommendationsPage() {
         setLoading(false);
         setEnriching(false);
       }
+    }
+  }
+
+  async function loadComments() {
+    const seq = loadSeq.current;
+    setCommentsStatus("loading");
+    try {
+      // Match the server's normal enrichment limit without uploading the whole list.
+      const enriched = await api<Report>("/api/v1/reports/recommendations/enrich?comments_only=true", {
+        method: "POST",
+        body: JSON.stringify({ generated_at: new Date().toISOString(), items: items.slice(0, 30) }),
+      });
+      if (seq !== loadSeq.current) return;
+      setCommentsStatus(enriched.llm_status === "ok" ? "done" : "error");
+      setItems((current) => current.map((item, index) => enriched.items[index] || item));
+    } catch {
+      if (seq === loadSeq.current) setCommentsStatus("error");
     }
   }
 
@@ -133,7 +145,13 @@ export default function RecommendationsPage() {
           <div className="exec-stage-head">
             <h2>Аналитический отчёт</h2>
             {enriching ? <span className="exec-stage-live">Пишу сводку</span> : null}
+            {llmStatus === "ok" && commentsStatus !== "done" ? (
+              <button className="btn ghost sm" onClick={loadComments} disabled={commentsStatus === "loading"}>
+                {commentsStatus === "loading" ? "Готовлю комментарии…" : "Комментарии к первым 30 сигналам"}
+              </button>
+            ) : null}
           </div>
+          {commentsStatus === "error" ? <p role="status">Комментарии ИИ временно недоступны.</p> : null}
           <ExecutiveReport summary={summary} items={items} llmReport={llmReport} forging={enriching} />
         </section>
       ) : null}
@@ -202,7 +220,6 @@ export default function RecommendationsPage() {
                       item={item}
                       hideClient
                       delay={Math.min(idx, 10) * 40}
-                      awaitingLlm={enriching}
                     />
                   ))
                 : null}

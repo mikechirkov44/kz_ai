@@ -296,12 +296,13 @@ def complete_chat(
     max_tokens: int,
     temperature: float,
     client: Optional[httpx.Client] = None,
+    timeout: Optional[float] = None,
 ) -> tuple[str, str]:
     url = chat_completions_url(config.base_url)
     if not url:
         return "", "Не указан адрес API модели"
     own = client is None
-    wait = enrich_timeout(config)
+    wait = enrich_timeout(config) if timeout is None else timeout
     http = client or httpx.Client(timeout=wait)
     try:
         return _chat_content(
@@ -323,6 +324,7 @@ def enrich_recommendation_items(
     config: LlmConfig,
     *,
     client: Optional[httpx.Client] = None,
+    comments_only: bool = False,
 ) -> tuple[list[RecommendationItem], str, Optional[str], Optional[dict], Optional[str]]:
     if not items:
         return items, "ok", None, None, None
@@ -331,7 +333,6 @@ def enrich_recommendation_items(
     url = chat_completions_url(config.base_url)
     if not url:
         return items, "error", None, None, "Не указан адрес API модели"
-    digest = build_llm_digest(raw)
     comments: list[Optional[str]] = [None] * len(subset)
     summary: Optional[str] = None
     report: Optional[dict] = None
@@ -340,15 +341,17 @@ def enrich_recommendation_items(
     wait = min(20.0, max(5.0, float(config.timeout_seconds or 20)))
     http = client or httpx.Client(timeout=wait)
     try:
-        report_raw, err = _chat_content(
-            url,
-            config,
-            build_report_enrich_messages(digest),
-            max_tokens=MAX_COMPLETION_TOKENS,
-            temperature=0.2,
-            http=http,
-            timeout=wait,
-        )
+        report_raw, err = "", ""
+        if not comments_only:
+            report_raw, err = _chat_content(
+                url,
+                config,
+                build_report_enrich_messages(build_llm_digest(raw)),
+                max_tokens=MAX_COMPLETION_TOKENS,
+                temperature=0.2,
+                http=http,
+                timeout=wait,
+            )
         if err:
             last_error = err
         if report_raw:
@@ -395,6 +398,7 @@ def maybe_enrich_recommendations(
     report: RecommendationsResponse,
     *,
     client: Optional[httpx.Client] = None,
+    comments_only: bool = False,
 ) -> RecommendationsResponse:
     config = get_llm_config(db)
     report.llm_error = None
@@ -406,9 +410,8 @@ def maybe_enrich_recommendations(
         report.llm_error = "Не указан адрес API модели"
         return report
     try:
-        items, status, summary, llm_report, error = enrich_recommendation_items(
-            report.items, config, client=client
-        )
+        options = {"comments_only": True} if comments_only else {}
+        items, status, summary, llm_report, error = enrich_recommendation_items(report.items, config, client=client, **options)
         report.items = items
         report.llm_status = status
         report.llm_error = error

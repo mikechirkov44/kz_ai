@@ -32,6 +32,8 @@ from app.schemas import (
 )
 from app.services.ai import generate_recommendations
 from app.services.llm_client import maybe_enrich_recommendations
+from app.services.llm_settings import get_llm_config
+from app.services.recommendation_summary import prepare_summary, recommendation_summary
 from app.services.odata_settings import list_connection_rows
 from app.services.export_xlsx import (
     motivation_workbook,
@@ -946,6 +948,7 @@ def recommendations(
     source_id: Optional[str] = None,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(UserRole.ADMIN, UserRole.REGIONAL_DIRECTOR, UserRole.ANALYTIC, UserRole.MANAGER)),
+    prepare_ai: bool = False,
 ) -> RecommendationsResponse:
     if counterparty_id:
         assert_counterparty_access(db, user, counterparty_id)
@@ -955,7 +958,24 @@ def recommendations(
     )
     write_audit(db, user_id=user.id, action="report_recommendations")
     db.commit()
+    if prepare_ai and report.items and get_llm_config(db).enabled:
+        report.llm_snapshot = prepare_summary(report, user.id)
+        if report.llm_snapshot is None:
+            report.llm_status = "error"
+            report.llm_error = "Сводка ИИ временно недоступна."
     return report
+
+
+@router.post("/recommendations/summary")
+def recommendations_summary(
+    snapshot: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(UserRole.ADMIN, UserRole.REGIONAL_DIRECTOR, UserRole.ANALYTIC, UserRole.MANAGER)),
+) -> dict:
+    config = get_llm_config(db)
+    owner = user.id
+    db.rollback()
+    return recommendation_summary(snapshot, owner, config)
 
 
 @router.post("/recommendations/enrich", response_model=RecommendationsResponse)
@@ -964,8 +984,9 @@ def recommendations_enrich(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(UserRole.ADMIN, UserRole.REGIONAL_DIRECTOR, UserRole.ANALYTIC, UserRole.MANAGER)),
     compact: bool = False,
+    comments_only: bool = False,
 ) -> RecommendationsResponse:
-    report = maybe_enrich_recommendations(db, report)
+    report = maybe_enrich_recommendations(db, report, comments_only=comments_only)
     write_audit(db, user_id=user.id, action="report_recommendations_enrich")
     db.commit()
     if compact:
