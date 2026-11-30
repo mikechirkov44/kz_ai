@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import httpx
@@ -12,7 +13,6 @@ import httpx
 from app.domain.llm_enrich import (
     COMMENT_BATCH_SIZE,
     MAX_ENRICH_ITEMS,
-    apply_llm_comments,
     build_comment_enrich_messages,
     build_llm_digest,
     build_report_enrich_messages,
@@ -136,6 +136,7 @@ def _post_chat(
             url,
             headers=_auth_headers(api_key, openrouter="openrouter.ai" in (url or "").lower()),
             json=payload,
+            timeout=timeout,
         )
     finally:
         if own:
@@ -336,7 +337,7 @@ def enrich_recommendation_items(
     report: Optional[dict] = None
     last_error = ""
     own = client is None
-    wait = enrich_timeout(config)
+    wait = min(20.0, max(5.0, float(config.timeout_seconds or 20)))
     http = client or httpx.Client(timeout=wait)
     try:
         report_raw, err = _chat_content(
@@ -358,7 +359,7 @@ def enrich_recommendation_items(
             if not summary and report:
                 summary = str(report.get("situation") or report.get("headline") or "").strip() or None
         step = max(COMMENT_BATCH_SIZE, 1)
-        for start in range(0, len(subset), step):
+        def fetch_comments(start: int) -> tuple[list[Optional[str]], str]:
             chunk = subset[start : start + step]
             content, err = _chat_content(
                 url,
@@ -369,20 +370,23 @@ def enrich_recommendation_items(
                 http=http,
                 timeout=wait,
             )
-            parsed = parse_llm_comments(content, len(chunk))
-            if not any(parsed):
-                last_error = err or "Модель не вернула советы"
-                logger.warning("LLM comment enrich empty parse: %s", (content or "")[:400])
-                continue
-            for offset, text in enumerate(parsed):
-                comments[start + offset] = text
+            return parse_llm_comments(content, len(chunk)), err
+
+        starts = range(0, len(subset), step)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for start, (parsed, err) in zip(starts, executor.map(fetch_comments, starts)):
+                if not any(parsed):
+                    last_error = err or "Модель не вернула советы"
+                comments[start : start + len(parsed)] = parsed
     finally:
         if own:
             http.close()
     if not any(comments) and not summary and not report:
         return items, "error", None, None, last_error or "Модель не вернула советы"
-    enriched_raw = apply_llm_comments(raw, comments)
-    enriched = [RecommendationItem(**row) for row in enriched_raw]
+    enriched = list(items)
+    for index, comment in enumerate(comments):
+        if comment:
+            enriched[index] = items[index].model_copy(update={"llm_comment": comment})
     return enriched, "ok", summary, report, None
 
 

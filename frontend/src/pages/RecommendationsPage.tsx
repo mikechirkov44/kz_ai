@@ -60,12 +60,19 @@ export default function RecommendationsPage() {
       if (!data.items?.length) return;
       setEnriching(true);
       try {
-        const enriched = await api<Report>("/api/v1/reports/recommendations/enrich", {
+        const enriched = await api<Report>("/api/v1/reports/recommendations/enrich?compact=true", {
           method: "POST",
           body: JSON.stringify(data),
         });
         if (seq !== loadSeq.current) return;
-        setItems(enriched.items || data.items);
+        const keyOf = (item: Recommendation) => JSON.stringify([
+          item.details?.source_id, item.counterparty, item.type, item.action, item.article, item.title, item.message,
+        ]);
+        const comments = new Map(enriched.items.map((item) => [keyOf(item), item.llm_comment]));
+        setItems(data.items.map((item) => {
+          const comment = comments.get(keyOf(item));
+          return comment ? { ...item, llm_comment: comment } : item;
+        }));
         setSummary(enriched.summary || data.summary || "");
         setLlmStatus(enriched.llm_status || data.llm_status || "off");
         setLlmError(enriched.llm_error || "");
@@ -194,7 +201,7 @@ export default function RecommendationsPage() {
                       key={`${item.type}-${item.article || idx}-${item.title || idx}`}
                       item={item}
                       hideClient
-                      delay={idx * 40}
+                      delay={Math.min(idx, 10) * 40}
                       awaitingLlm={enriching}
                     />
                   ))

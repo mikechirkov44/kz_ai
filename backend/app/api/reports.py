@@ -963,10 +963,13 @@ def recommendations_enrich(
     report: RecommendationsResponse,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(UserRole.ADMIN, UserRole.REGIONAL_DIRECTOR, UserRole.ANALYTIC, UserRole.MANAGER)),
+    compact: bool = False,
 ) -> RecommendationsResponse:
     report = maybe_enrich_recommendations(db, report)
     write_audit(db, user_id=user.id, action="report_recommendations_enrich")
     db.commit()
+    if compact:
+        report.items = [item for item in report.items if item.llm_comment]
     return report
 
 
