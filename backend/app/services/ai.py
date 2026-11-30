@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any, Optional
 from uuid import UUID
 
@@ -391,11 +392,22 @@ def _article_recommendations(
             if (row.period_year, row.period_month) == (previous_month.year, previous_month.month):
                 monthly[cp.name][article] += row.quantity
 
+    @lru_cache(maxsize=None)
     def signature(article):
         nom = lookup_nomenclature(nom_index, article)
         if nom and nom.wear_type and nom.metal_color:
             return nom.wear_type.strip().casefold(), nom.metal_color.strip().casefold()
         return None
+
+    # Group recent demand once. Re-scanning every sold SKU for each aged SKU
+    # multiplied catalogue normalization work and could take several minutes.
+    demand_by_signature = {}
+    for client, sales in demand.items():
+        grouped = defaultdict(Decimal)
+        for article, qty in sales.items():
+            if qty > 0:
+                grouped[signature(article)] += qty
+        demand_by_signature[client] = grouped
 
     items = []
 
@@ -425,7 +437,7 @@ def _article_recommendations(
         if match:
             for other, sales in demand.items():
                 if other != client and article not in stocks[other] and (other, article) not in assigned_stock:
-                    volume = sum(qty for sku, qty in sales.items() if qty > 0 and sku != article and signature(sku) == match)
+                    volume = demand_by_signature[other].get(match, Decimal(0)) - max(sales.get(article, Decimal(0)), Decimal(0))
                     if volume:
                         recipients.append((volume, other))
         if recipients:
