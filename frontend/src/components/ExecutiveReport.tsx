@@ -80,6 +80,17 @@ export default function ExecutiveReport({ summary, items, llmReport, forging = f
         </section>
       ) : null}
 
+      {(notes.priorities || notes.hypotheses || notes.scenarios || notes.limitations || notes.critical_check) ? (
+        <section className="exec-block exec-analysis">
+          <h3>Проверка решения</h3>
+          {notes.priorities ? <p><strong>Приоритет:</strong> <RecText text={notes.priorities} /></p> : null}
+          {notes.hypotheses ? <p><strong>Альтернативы:</strong> <RecText text={notes.hypotheses} /></p> : null}
+          {notes.scenarios ? <p><strong>Сценарии:</strong> <RecText text={notes.scenarios} /></p> : null}
+          {notes.limitations ? <p className="muted"><strong>Ограничения данных:</strong> <RecText text={notes.limitations} /></p> : null}
+          {notes.critical_check ? <p className="exec-note"><strong>Критическая проверка:</strong> <RecText text={notes.critical_check} /></p> : null}
+        </section>
+      ) : null}
+
       <section className="exec-block">
         <h3>Обстановка</h3>
         {notes.focus ? (

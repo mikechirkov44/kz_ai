@@ -13,6 +13,7 @@ PLAYBOOK_LIMIT = 5
 FOCUS_LIMIT = 5
 WEAR_LIMIT = 5
 DETAIL_KEYS = (
+    "stock_qty",
     "suggest_qty",
     "months_without_sales",
     "gap_percent",
@@ -26,6 +27,23 @@ DETAIL_KEYS = (
     "shipment_avg_price",
     "sample_count",
     "avg_turnover",
+)
+
+# These labels form the public LLM report contract.  Keep them as notes rather
+# than top-level fields so older clients can safely ignore the richer report.
+REPORT_NOTE_KEYS = (
+    "return",
+    "restock",
+    "transfer",
+    "reprice",
+    "focus",
+    "playbook",
+    "avoid",
+    "priorities",
+    "hypotheses",
+    "scenarios",
+    "limitations",
+    "critical_check",
 )
 
 
@@ -281,7 +299,7 @@ def _compact_details(details: dict[str, Any]) -> dict[str, Any]:
         val = details.get(key)
         if val is None or val == "" or val == "—":
             continue
-        if key in ("suggest_qty", "gap_percent", "plan_percent", "client_avg_price", "shipment_avg_price", "avg_turnover"):
+        if key in ("stock_qty", "suggest_qty", "gap_percent", "plan_percent", "client_avg_price", "shipment_avg_price", "avg_turnover"):
             num = _as_float(val)
             out[key] = round(num, 1) if num is not None else val
         elif key in ("months_without_sales", "sample_count"):
@@ -491,6 +509,8 @@ def build_llm_digest(items: list[dict[str, Any]]) -> dict[str, Any]:
     mix_count = 0
     exit_lts = 0
     plan_by_client: dict[str, float] = {}
+    stock_evidence_clients: set[str] = set()
+    turnover_evidence_clients: set[str] = set()
     for item in items:
         action = item.get("action")
         if action in actions:
@@ -506,6 +526,13 @@ def build_llm_digest(items: list[dict[str, Any]]) -> dict[str, Any]:
         if who:
             clients.add(str(who))
         details = _details(item)
+        # A promotion flag or a plan is not evidence of stock or turnover.
+        # Record coverage separately so the model can state a limitation rather
+        # than turn a missing balance into a conclusion about turnover.
+        if who and _as_float(details.get("stock_qty")) is not None:
+            stock_evidence_clients.add(str(who))
+        if who and _as_float(details.get("avg_turnover")) is not None:
+            turnover_evidence_clients.add(str(who))
         qty = _as_float(details.get("suggest_qty")) or 0.0
         if action == "return":
             return_qty += qty
@@ -528,6 +555,11 @@ def build_llm_digest(items: list[dict[str, Any]]) -> dict[str, Any]:
                 plan_by_client[name] = plan
     threshold = float(PLAN_BEHIND_PERCENT)
     behind = sum(1 for pct in plan_by_client.values() if pct < threshold)
+    critical = (
+        len(items) >= 8
+        or len({str(item.get("action") or "") for item in items if item.get("action")}) >= 3
+        or bool(stock_evidence_clients - turnover_evidence_clients)
+    )
     return {
         "total": len(items),
         "clients": len(clients),
@@ -542,6 +574,16 @@ def build_llm_digest(items: list[dict[str, Any]]) -> dict[str, Any]:
         "exit_lts": exit_lts,
         "behind_plan": behind,
         "plan_known": len(plan_by_client),
+        "data_quality": {
+            "signal_clients": len(clients),
+            "stock_evidence_clients": len(stock_evidence_clients),
+            "turnover_evidence_clients": len(turnover_evidence_clients),
+            "rule": (
+                "Участие в мотивации или наличие плана не доказывает наличие остатков "
+                "и не позволяет оценивать оборачиваемость."
+            ),
+        },
+        "analysis_mode": "critical" if critical else "standard",
         "wear": _build_wear(items),
         "playbook": _build_playbook(items),
         "focus": _build_focus(items),
@@ -577,7 +619,7 @@ def _note(raw: Any) -> str:
 
 
 _REPORT_STRING_FIELD = re.compile(
-    r'"(headline|situation|summary|playbook|avoid|return|restock|transfer|reprice|focus)"\s*:\s*"((?:\\.|[^"\\])*)"',
+    r'"(headline|situation|summary|playbook|avoid|return|restock|transfer|reprice|focus|priorities|hypotheses|scenarios|limitations|critical_check)"\s*:\s*"((?:\\.|[^"\\])*)"',
     re.I,
 )
 
@@ -593,7 +635,7 @@ def _salvage_report_fields(content: str) -> dict[str, Any]:
         return {}
     notes = {
         key: found[key]
-        for key in ("return", "restock", "transfer", "reprice", "focus", "playbook", "avoid")
+        for key in REPORT_NOTE_KEYS
         if key in found
     }
     return {
@@ -617,7 +659,7 @@ def parse_llm_report(content: str) -> dict[str, Any]:
     notes_raw = data.get("notes") if isinstance(data.get("notes"), dict) else {}
     notes = {
         key: _note(notes_raw.get(key) or data.get(key))
-        for key in ("return", "restock", "transfer", "reprice", "focus", "playbook", "avoid")
+        for key in REPORT_NOTE_KEYS
     }
     return {
         "headline": _note(data.get("headline")),
@@ -640,20 +682,33 @@ def build_report_enrich_messages(
 ) -> list[dict[str, str]]:
     _normalize_advice_style(style)
     system = (
-        "Ты руководитель ювелирного опта. Пишешь аналитический отчёт менеджерам. "
+        "Ты руководитель ювелирного опта и критичный бизнес-аналитик. Пишешь аналитический отчёт менеджерам. "
         "Говори по-человечески, без канцелярии и без разбора задания. "
-        "Не выдумывай цифры и не округляй по-своему: истина — digest "
-        "(playbook, focus, top_cases, wear, behind_plan). "
+        "Не выдумывай цифры, причины, клиентов или связи и не округляй по-своему: истина — только digest "
+        "(playbook, focus, top_cases, wear, behind_plan, data_quality). "
+        "Разделяй факт, гипотезу и действие: факт опирается на показатель из digest; гипотеза начинается "
+        "со слов «возможная причина» и содержит способ проверки; действие должно быть проверяемым. "
+        "Дай не менее двух объяснений, если данные допускают альтернативы, и не выдавай одну гипотезу за причину. "
+        "Сравни два сценария: «если подтвердится» и «если не подтвердится», но не изобретай чисел. "
+        "Строго: участник мотивации или клиент с планом без остатка — не доказательство оборачиваемости. "
+        "Не упоминай оборачиваемость, скорость продаж или залежалость для конкретного клиента, если в его "
+        "данных нет avg_turnover либо stock_qty вместе с соответствующим сигналом. Вместо этого укажи "
+        "ограничение и запроси остатки/продажи за период. "
+        "Если analysis_mode=critical, выполни критическую проверку: что может опровергнуть главный вывод, "
+        "какие данные отсутствуют и какое действие обратимо. "
         "headline — одна фраза, что сделать на этой неделе. "
         "situation — 2–3 предложения: обстановка и кому звонить первым по digest.playbook. "
         "notes.playbook — 2–4 шага строго по digest.playbook, без новых цифр. "
         "notes.avoid — что не делать (не возить ЖЦТ «Вывод», не раздувать мелкие перекладки, "
         "если возврат и отставание от плана важнее). "
+        "notes.priorities — действия в порядке эффекта/срочности с показателем-основанием. "
+        "notes.hypotheses — альтернативные объяснения и как их проверить. notes.scenarios — оба сценария. "
+        "notes.limitations — явно назови ограничения данных. notes.critical_check — только при critical, иначе пустая строка. "
         "notes.return / restock / transfer / reprice / focus — по смыслу; "
         "если в digest действие = 0, так и скажи. "
         "Не пиши слова item, JSON, index. Не копируй эту инструкцию. "
         "Верни только JSON: "
-        '{"headline":"...","situation":"...","summary":"...","notes":{"playbook":"...","avoid":"...","return":"...","restock":"...","transfer":"...","reprice":"...","focus":"..."}} '
+        '{"headline":"...","situation":"...","summary":"...","notes":{"playbook":"...","avoid":"...","return":"...","restock":"...","transfer":"...","reprice":"...","focus":"...","priorities":"...","hypotheses":"...","scenarios":"...","limitations":"...","critical_check":"..."}} '
         "summary можешь повторить situation."
     )
     return [
@@ -682,6 +737,9 @@ def build_comment_enrich_messages(
         "Ты руководитель ювелирного опта. Пиши менеджеру по-русски, как коллега. "
         f"{how} "
         "Цифры, цены и артикулы только из данных элемента. Не выдумывай. "
+        "Не называй проблему оборачиваемостью только по участию в мотивации, плану или отсутствию продаж: "
+        "для такого вывода нужны остатки и период продаж в данных. Если их нет, скажи, что надо сверить остатки/продажи. "
+        "Если причина не доказана, назови её гипотезой и предложи короткую проверку. "
         "Не копируй инструкцию и не пиши слова item, JSON, index. "
         "Верни только JSON: "
         '{"comments":[{"index":0,"comment":"..."}]} '
@@ -953,6 +1011,7 @@ def build_cell_enrich_messages(
         "почему это нельзя оставлять; что сделать первым; что сказать клиенту и чего не обещать. "
         "Говори по-человечески, без канцелярии и без разбора задания. "
         "Цифры, цены, проценты и артикулы только из этого элемента. Не выдумывай и не копируй title целиком. "
+        "Не делай вывод об оборачиваемости без остатка и продаж за период; участие в мотивации и план не заменяют эти данные. "
         "Не пиши слова item, JSON, index, action. Не объясняй формат ответа. "
         "Плохо: «Разберём задачу: одна item, верни текст без JSON». "
         "Хорошо: «Пусеты уходят на 32% дешевле отгрузки — так оставлять нельзя. · "
