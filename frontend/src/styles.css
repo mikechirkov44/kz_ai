@@ -3576,6 +3576,7 @@ table tfoot tr.turn-total td {
 }
 
 .heatmap-wrap { display: grid; gap: 10px; }
+.heatmap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .heatmap-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.8rem; }
 .heatmap-legend span {
   padding: 4px 8px;

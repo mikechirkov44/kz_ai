@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from io import BytesIO
 from typing import Any, Iterable, Sequence
 
@@ -42,6 +43,28 @@ def workbook_bytes(wb: Workbook) -> bytes:
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def dwell_heatmap_workbook(rows: Iterable[dict], as_of: str) -> Workbook:
+    columns = ("Дата отчёта", "База 1С", "Клиент", "Артикул", "Номенклатура",
+               "Месяцев без продаж", "Остаток, шт.", "Продажи, шт.", "Оборачиваемость, %")
+    report_date = date.fromisoformat(as_of)
+    wb = rows_to_workbook(columns, (
+        (report_date, row["source_id"], row["counterparty"], row["article"], row["article_name"],
+         row["months_without_sales"], row["stock_qty"], row["sales_qty"], row["turnover_percent"])
+        for row in rows
+    ), sheet_name="Теплокарта")
+    ws = wb.active
+    ws.freeze_panes = "F2"
+    ws.auto_filter.ref = ws.dimensions
+    for column in ("C", "E"):
+        ws.column_dimensions[column].width = 38
+    for row in ws.iter_rows(min_row=2, max_col=5):
+        row[0].number_format = "dd.mm.yyyy"
+        for cell in row:
+            if cell.data_type in {"f", "e"}:
+                cell.data_type = "s"
+    return wb
 
 
 _MOTIVATION_COLUMNS = [

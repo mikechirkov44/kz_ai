@@ -7,7 +7,7 @@ import ChartWait from "../components/ChartWait";
 import CountUp from "../components/CountUp";
 import CbrRates, { type CbrRatesResponse } from "../components/CbrRates";
 import DashDonut from "../components/DashDonut";
-import DwellHeatmap from "../components/DwellHeatmap";
+import DwellHeatmapReport from "../components/DwellHeatmapReport";
 import PageHeader from "../components/PageHeader";
 import PeriodPicker from "../components/PeriodPicker";
 import QuickStart from "../components/QuickStart";
@@ -30,7 +30,6 @@ import {
 import { currentQuarterRange, yearQuarterFromIso } from "../months";
 import { useODataSources } from "../odataSources";
 import { type Recommendation } from "../recommendations";
-import type { HeatmapCell, HeatmapCounterparty } from "../heatmapRows";
 
 type Quarterly = {
   year: number;
@@ -61,13 +60,6 @@ const CHART_TOOLTIP = {
 
 type RecItem = Recommendation;
 
-type Heatmap = {
-  counterparties: HeatmapCounterparty[];
-  articles: string[];
-  article_names?: Record<string, string>;
-  cells: HeatmapCell[];
-};
-
 export default function DashboardPage() {
   const [from, setFrom] = useState(() => currentQuarterRange().from);
   const [to, setTo] = useState(() => currentQuarterRange().to);
@@ -83,8 +75,6 @@ export default function DashboardPage() {
   const [recs, setRecs] = useState<RecItem[]>([]);
   const [recsError, setRecsError] = useState("");
   const [recsLoading, setRecsLoading] = useState(true);
-  const [heatmap, setHeatmap] = useState<Heatmap | null>(null);
-  const [heatmapLoading, setHeatmapLoading] = useState(true);
   const [cbr, setCbr] = useState<CbrRatesResponse | null>(null);
   const [salesClients, setSalesClients] = useState<SalesClient[]>([]);
   const [salesLoading, setSalesLoading] = useState(true);
@@ -132,10 +122,6 @@ export default function DashboardPage() {
       .then((r) => setRecs(r.items || []))
       .catch((err) => setRecsError(err instanceof Error ? err.message : "Нет рекомендаций"))
       .finally(() => setRecsLoading(false));
-    api<Heatmap>("/api/v1/reports/dwell-heatmap")
-      .then(setHeatmap)
-      .catch(() => setHeatmap({ counterparties: [], articles: [], cells: [] }))
-      .finally(() => setHeatmapLoading(false));
     api<CbrRatesResponse>("/api/v1/reports/cbr-rates")
       .then(setCbr)
       .catch(() => setCbr({ status: "error", items: [] }));
@@ -374,17 +360,7 @@ export default function DashboardPage() {
           source="Excel"
           extra={<span className="muted">месяцы без продаж при наличии остатка</span>}
         />
-        {heatmapLoading ? (
-          <ChartWait label="Строю теплокарту залежалого товара" />
-        ) : (
-          <DwellHeatmap
-            counterparties={heatmap?.counterparties || []}
-            articles={heatmap?.articles || []}
-            articleNames={heatmap?.article_names || {}}
-            cells={heatmap?.cells || []}
-            sourceLabel={labelOf}
-          />
-        )}
+        <DwellHeatmapReport key={sourceId} sourceId={sourceId} sourceLabel={labelOf} />
       </div>
     </>
   );

@@ -36,6 +36,7 @@ from app.services.llm_settings import get_llm_config
 from app.services.recommendation_summary import prepare_summary, recommendation_summary
 from app.services.odata_settings import list_connection_rows
 from app.services.export_xlsx import (
+    dwell_heatmap_workbook,
     motivation_workbook,
     quarterly_plans_workbook,
     quarterly_results_workbook,
@@ -44,7 +45,7 @@ from app.services.export_xlsx import (
     workbook_bytes,
 )
 from app.services.cbr_rates import get_cbr_rates
-from app.services.heatmap import build_dwell_heatmap
+from app.services.heatmap import build_dwell_heatmap, dwell_detail_rows
 from app.services.reports import (
     build_motivation_report,
     build_quarterly_plans_report,
@@ -1002,10 +1003,46 @@ def cbr_rates(_: User = Depends(get_current_user)) -> dict:
 @router.get("/dwell-heatmap")
 def dwell_heatmap(
     manager_id: Optional[UUID] = None,
+    source_id: Optional[str] = None,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    report = build_dwell_heatmap(db, allowed_ids=_scope_ids(db, user, manager_id))
+    report = build_dwell_heatmap(db, allowed_ids=_report_scope(db, user, source_id=source_id, manager_id=manager_id))
     write_audit(db, user_id=user.id, action="report_dwell_heatmap")
     db.commit()
     return report
+
+
+@router.get("/dwell-heatmap/details")
+def dwell_heatmap_details(
+    manager_id: Optional[UUID] = None,
+    source_id: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    report = build_dwell_heatmap(
+        db, allowed_ids=_report_scope(db, user, source_id=source_id, manager_id=manager_id),
+        max_counterparties=None, max_articles=None,
+    )
+    rows = dwell_detail_rows(report)
+    start = (page - 1) * page_size
+    return {"as_of": report["as_of"], "total": len(rows), "items": rows[start:start + page_size]}
+
+
+@router.get("/dwell-heatmap.xlsx")
+def dwell_heatmap_export(
+    manager_id: Optional[UUID] = None,
+    source_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    report = build_dwell_heatmap(
+        db, allowed_ids=_report_scope(db, user, source_id=source_id, manager_id=manager_id),
+        max_counterparties=None, max_articles=None,
+    )
+    wb = dwell_heatmap_workbook(dwell_detail_rows(report), report["as_of"])
+    write_audit(db, user_id=user.id, action="export_dwell_heatmap")
+    db.commit()
+    return _xlsx_response(workbook_bytes(wb), f"dwell-heatmap-{report['as_of']}.xlsx")
