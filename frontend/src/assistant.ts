@@ -40,6 +40,7 @@ export type AssistantReply = {
   facts?: AssistantFactCard[];
   follow_ups?: AssistantFollowUp[];
   period?: { year: number; quarter: number };
+  attachments?: { name: string; truncated: boolean }[];
 };
 
 export type ChatMessage = {
@@ -50,6 +51,7 @@ export type ChatMessage = {
   facts?: AssistantFactCard[];
   followUps?: AssistantFollowUp[];
   error?: string;
+  attachments?: AssistantReply["attachments"];
 };
 
 export const ASSISTANT_MODES = [

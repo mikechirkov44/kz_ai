@@ -4527,6 +4527,23 @@ details.panel > summary { cursor: pointer; }
   margin-top: 8px;
 }
 .assistant-form .btn { font-size: 0.86rem; }
+.assistant-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  padding-top: 8px;
+}
+.assistant-attachments small { flex-basis: 100%; }
+.assistant-file { max-width: 100%; overflow-wrap: anywhere; }
+.assistant-file button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  margin-left: 4px;
+}
 .assistant-input { margin: 0; }
 .assistant-input textarea {
   resize: vertical;

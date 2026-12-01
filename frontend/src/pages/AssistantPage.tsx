@@ -96,8 +96,25 @@ export default function AssistantPage() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [filesByMode, setFilesByMode] = useState<Record<AssistantMode, File[]>>({ service: [], onec: [] });
+  const fileInput = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const messages = threads[mode];
+  const files = filesByMode[mode];
+
+  function attachFiles(selected: File[]) {
+    setFileError("");
+    if (files.length + selected.length > 3) {
+      setFileError("Можно прикрепить до трёх файлов.");
+      return;
+    }
+    if (selected.some((file) => !/\.(md|xlsx)$/i.test(file.name) || file.size > 2 * 1024 * 1024 || !file.size)) {
+      setFileError("Выберите непустые файлы .md или .xlsx размером до 2 МБ каждый.");
+      return;
+    }
+    setFilesByMode((prev) => ({ ...prev, [mode]: [...prev[mode], ...selected] }));
+  }
 
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end" });
@@ -113,14 +130,16 @@ export default function AssistantPage() {
     setError("");
     setBusy(true);
     try {
-      const reply = await api<AssistantReply>("/api/v1/assistant/ask", {
-        method: "POST",
-        body: JSON.stringify({
-          message: question,
-          history: historyPayload(messages),
-          mode,
-        }),
-      });
+      const payload = JSON.stringify({ message: question, history: historyPayload(messages), mode });
+      let body: string | FormData = payload;
+      if (files.length) {
+        const form = new FormData();
+        form.append("payload", payload);
+        files.forEach((file) => form.append("files", file));
+        body = form;
+      }
+      const path = files.length ? "/api/v1/assistant/ask-with-files" : "/api/v1/assistant/ask";
+      const reply = await api<AssistantReply>(path, { method: "POST", body });
       if (reply.status !== "ok" || !reply.answer.trim()) {
         const detail = assistantErrorText(reply);
         setThreads((prev) => ({
@@ -151,6 +170,7 @@ export default function AssistantPage() {
             tools: reply.tools,
             facts: reply.facts,
             followUps: reply.follow_ups,
+            attachments: reply.attachments,
           },
         ],
       }));
@@ -187,7 +207,7 @@ export default function AssistantPage() {
                 aria-selected={mode === item.id}
                 className={`seg-tab${mode === item.id ? " active" : ""}`}
                 disabled={busy}
-                onClick={() => setMode(item.id)}
+                onClick={() => { setMode(item.id); setFileError(""); }}
               >
                 {item.label}
               </button>
@@ -232,6 +252,15 @@ export default function AssistantPage() {
                   ))}
                 </p>
               )}
+              {!!item.attachments?.length && (
+                <p className="assistant-tools">
+                  {item.attachments.map((file, index) => (
+                    <span key={index} className="pill">
+                      {file.name}{file.truncated ? " · прочитана часть файла" : ""}
+                    </span>
+                  ))}
+                </p>
+              )}
             </article>
           ))}
           {busy ? <AssistantWait steps={waitStepsForMode(mode)} /> : null}
@@ -248,6 +277,40 @@ export default function AssistantPage() {
           <div ref={bottom} />
         </div>
         {error ? <div className="alert">{error}</div> : null}
+        <div className="assistant-attachments">
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".md,.xlsx"
+            multiple
+            hidden
+            aria-label="Файлы ассистента"
+            onChange={(event) => {
+              attachFiles(Array.from(event.currentTarget.files || []));
+              event.currentTarget.value = "";
+            }}
+          />
+          <button type="button" className="btn ghost sm" disabled={busy || files.length >= 3} onClick={() => fileInput.current?.click()}>
+            Прикрепить файлы
+          </button>
+          <span className="muted">Excel .xlsx и Markdown .md</span>
+          {files.map((file, index) => (
+            <span key={index} className="pill assistant-file">
+              {file.name}
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Убрать ${file.name}`}
+                onClick={() => {
+                  setFileError("");
+                  setFilesByMode((prev) => ({ ...prev, [mode]: prev[mode].filter((_, i) => i !== index) }));
+                }}
+              >×</button>
+            </span>
+          ))}
+          {files.length > 0 && <small className="muted">Файлы учитываются в этом диалоге. Извлечённый текст передаётся настроенной модели.</small>}
+        </div>
+        {fileError && <div className="alert" role="alert">{fileError}</div>}
         <form
           className="assistant-form"
           onSubmit={(event) => {

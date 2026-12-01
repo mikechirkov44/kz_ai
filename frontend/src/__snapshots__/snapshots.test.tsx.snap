@@ -417,6 +417,28 @@ exports[`snapshots > AssistantPage empty 1`] = `
       </div>
       <div />
     </div>
+    <div
+      class="assistant-attachments"
+    >
+      <input
+        accept=".md,.xlsx"
+        aria-label="Файлы ассистента"
+        hidden=""
+        multiple=""
+        type="file"
+      />
+      <button
+        class="btn ghost sm"
+        type="button"
+      >
+        Прикрепить файлы
+      </button>
+      <span
+        class="muted"
+      >
+        Excel .xlsx и Markdown .md
+      </span>
+    </div>
     <form
       class="assistant-form"
     >

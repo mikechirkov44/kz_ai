@@ -86,6 +86,7 @@ def ask_assistant(
     mode: str = MODE_SERVICE,
     today: Optional[date] = None,
     client: Optional[httpx.Client] = None,
+    attachments: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     question = (message or "").strip()[:MAX_QUESTION]
     year, quarter = current_year_quarter(today or date.today())
@@ -106,28 +107,34 @@ def ask_assistant(
         return empty
 
     config = get_llm_config(db)
+    if attachments and not config.enabled:
+        return {**empty, "error": "Чтобы учитывать вложения, включите модель в настройках LLM."}
     calls: list[dict[str, Any]] = []
     plan_error = ""
     fallback = fallback_plan_onec if resolved_mode == MODE_ONEC else fallback_plan
     if config.enabled:
         plan_raw, plan_error = complete_chat(
             config,
-            build_plan_messages(question, year=year, quarter=quarter, history=turns, mode=resolved_mode),
+            build_plan_messages(
+                question, year=year, quarter=quarter, history=turns, mode=resolved_mode,
+                has_attachments=bool(attachments),
+            ),
             max_tokens=PLAN_MAX_TOKENS,
             temperature=0.1,
             client=client,
         )
         calls = parse_plan(plan_raw, year=year, quarter=quarter, allowed_tools=allowed)
-        if not calls:
+        if not calls and not attachments:
             calls = fallback(question, year=year, quarter=quarter)
             if plan_error:
                 logger.info("assistant plan fallback: %s", plan_error)
     else:
         calls = fallback(question, year=year, quarter=quarter)
 
-    calls = expand_plan(calls, question=question, year=year, quarter=quarter, mode=resolved_mode)
+    if calls or not attachments:
+        calls = expand_plan(calls, question=question, year=year, quarter=quarter, mode=resolved_mode)
     facts, used = _collect_facts(db, user, calls)
-    if resolved_mode == MODE_ONEC:
+    if resolved_mode == MODE_ONEC and not attachments:
         direct = onec_direct_answer(facts, question=question)
         if direct:
             return _pack(
@@ -155,7 +162,10 @@ def ask_assistant(
 
     answer, answer_error = complete_chat(
         config,
-        build_answer_messages(question, facts, year=year, quarter=quarter, history=turns, mode=resolved_mode),
+        build_answer_messages(
+            question, facts, year=year, quarter=quarter, history=turns, mode=resolved_mode,
+            attachments=attachments,
+        ),
         max_tokens=ANSWER_MAX_TOKENS,
         temperature=0.25,
         client=client,
@@ -163,8 +173,10 @@ def ask_assistant(
     text = (answer or "").strip()
     if text and looks_like_prompt_leak(text):
         logger.info("assistant answer looked like a prompt leak, using template")
-        text = template_answer(facts, mode=resolved_mode)
+        text = "" if attachments else template_answer(facts, mode=resolved_mode)
     if not text:
+        if attachments:
+            return {**empty, "error": answer_error or "Не удалось подготовить ответ с учётом файлов."}
         return _pack(
             status="ok" if fact_cards(facts) else "error",
             answer=template_answer(facts, mode=resolved_mode) if fact_cards(facts) else "",
@@ -175,7 +187,7 @@ def ask_assistant(
             quarter=quarter,
             mode=resolved_mode,
         )
-    return _pack(
+    result = _pack(
         status="ok",
         answer=text,
         error=None,
@@ -185,3 +197,8 @@ def ask_assistant(
         quarter=quarter,
         mode=resolved_mode,
     )
+    if attachments:
+        result["attachments"] = [
+            {"name": item["name"], "truncated": item["truncated"]} for item in attachments
+        ]
+    return result
