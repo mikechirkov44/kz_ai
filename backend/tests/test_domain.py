@@ -278,6 +278,11 @@ def test_weighted_unit_price_and_resolve_sale_price(monkeypatch):
     assert reports_svc.resolve_sale_price(None, cp_id, "A-1", Decimal("NaN")) == Decimal("170000.00")
     monkeypatch.setattr(reports_svc, "avg_realization_price", lambda *args, **kwargs: None)
     assert reports_svc.resolve_sale_price(None, cp_id, "A-1", None) is None
+    assert reports_svc.marked_up_average_price(Decimal("100000")) == Decimal("170000.00")
+    other_id = uuid4()
+    averages = {(other_id, "A-1"): Decimal("100000"), (cp_id, "A-1"): None}
+    assert reports_svc.choose_counterparty_by_prices([cp_id, other_id], "A-1", None, averages) == other_id
+    assert reports_svc.choose_counterparty_by_prices([cp_id], "A-1", None, averages) == cp_id
     assert "Внутренняя ошибка" in INTERNAL_ERROR_DETAIL
 
 

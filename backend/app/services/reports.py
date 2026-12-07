@@ -225,14 +225,37 @@ def pick_counterparty_for_article(
     return candidate_ids[0]
 
 
+def marked_up_average_price(average: Optional[Decimal]) -> Optional[Decimal]:
+    if average is None:
+        return None
+    return (average * Decimal(str(DEFAULT_PRICE_MARKUP))).quantize(Decimal("0.01"))
+
+
+def choose_counterparty_by_prices(
+    candidate_ids: list[UUID],
+    article: str,
+    price: Optional[Decimal],
+    averages: dict[tuple[UUID, str], Optional[Decimal]],
+) -> Optional[UUID]:
+    """Same choice as pick_counterparty_for_article, using prices already loaded for the file."""
+    if not candidate_ids:
+        return None
+    if len(candidate_ids) == 1:
+        return candidate_ids[0]
+    for candidate_id in candidate_ids:
+        if averages.get((candidate_id, article)) is not None:
+            return candidate_id
+    usable = finite_decimal(price)
+    if usable is not None and usable > 0:
+        return candidate_ids[0]
+    return candidate_ids[0]
+
+
 def resolve_sale_price(db: Session, counterparty_id: UUID, article: str, price: Optional[Decimal]) -> Optional[Decimal]:
     usable = finite_decimal(price)
     if usable is not None and usable > 0:
         return usable
-    avg = avg_realization_price(db, counterparty_id, article)
-    if avg is None:
-        return None
-    return (avg * Decimal(str(DEFAULT_PRICE_MARKUP))).quantize(Decimal("0.01"))
+    return marked_up_average_price(avg_realization_price(db, counterparty_id, article))
 
 
 def fill_missing_client_sale_prices(db: Session) -> int:

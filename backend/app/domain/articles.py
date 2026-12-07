@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from numbers import Integral
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Nomenclature, NomenclatureBarcode
@@ -205,20 +205,17 @@ def build_known_articles(nomenclatures: list[Nomenclature]) -> set[str]:
     return known
 
 
+def nomenclature_key_filter(keys: Iterable[str]):
+    """Match stored article or barcode exactly so the catalog indexes are used."""
+    values = list(keys)
+    return or_(Nomenclature.article.in_(values), Nomenclature.barcode.in_(values))
+
+
 def find_nomenclature_by_article(db: Session, article: str) -> Optional[Nomenclature]:
     keys = lookup_keys_for_excel(article)
     if not keys:
         return None
-    nom = db.scalar(
-        select(Nomenclature)
-        .where(
-            or_(
-                func.trim(Nomenclature.article).in_(keys),
-                func.trim(Nomenclature.barcode).in_(keys),
-            )
-        )
-        .limit(1)
-    )
+    nom = db.scalar(select(Nomenclature).where(nomenclature_key_filter(keys)).limit(1))
     if nom:
         return nom
     link = db.scalar(select(NomenclatureBarcode).where(NomenclatureBarcode.barcode.in_(keys)).limit(1))
@@ -286,15 +283,11 @@ def list_nomenclatures_for_articles(db: Session, articles: Iterable[str]) -> lis
     if not keys:
         return []
     by_id: dict[Any, Nomenclature] = {}
-    for nom in db.scalars(
-        select(Nomenclature).where(
-            or_(
-                func.trim(Nomenclature.article).in_(keys),
-                func.trim(Nomenclature.barcode).in_(keys),
-            )
-        )
-    ).all():
-        by_id[nom.id] = nom
+    key_list = list(keys)
+    for start in range(0, len(key_list), 500):
+        chunk = key_list[start : start + 500]
+        for nom in db.scalars(select(Nomenclature).where(nomenclature_key_filter(chunk))).all():
+            by_id[nom.id] = nom
     links = list(db.scalars(select(NomenclatureBarcode).where(NomenclatureBarcode.barcode.in_(keys))).all())
     for nom in _nomenclatures_for_barcode_links(db, links):
         by_id[nom.id] = nom

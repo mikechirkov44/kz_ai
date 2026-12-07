@@ -4,6 +4,7 @@ import hashlib
 import io
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 from uuid import UUID
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.constants import UploadStatus, UploadType, UserRole
+from app.domain.motivation import finite_decimal
 from app.domain.articles import (
     build_known_articles,
     index_nomenclature_for_articles,
@@ -44,7 +46,11 @@ from app.models import (
     User,
 )
 from app.schemas import ManualUploadRequest, UploadErrorItem, UploadPreviewResponse, UploadResponse
-from app.services.reports import pick_counterparty_for_article, resolve_sale_price
+from app.services.reports import (
+    batch_avg_realization_prices,
+    choose_counterparty_by_prices,
+    marked_up_average_price,
+)
 
 
 def _file_hash(content: bytes) -> str:
@@ -550,13 +556,16 @@ def _persist_validated_upload(
 
     processed = 0
     extra_errors: list[dict] = []
+    sales_upload = upload_type in {UploadType.SALES.value, UploadType.BOTH.value, "sales", "both"}
     if result.rows and result.status in {UploadStatus.SUCCESS.value, UploadStatus.PARTIAL.value, "success", "partial"}:
+        prepared: list[tuple] = []
+        price_pairs: list[tuple[UUID, str]] = []
         for row in result.rows:
             candidates = list(known_cp_ids.get(row.head_counterparty_name) or [])
             if not candidates and known_cp:
-                cp_id = known_cp.get(row.head_counterparty_name)
-                if cp_id:
-                    candidates = [cp_id]
+                known_id = known_cp.get(row.head_counterparty_name)
+                if known_id:
+                    candidates = [known_id]
             if not candidates and known_cp:
                 continue
             article = None
@@ -566,7 +575,6 @@ def _persist_validated_upload(
                     break
             article = article or normalize_article(row.article) or row.article
             if not candidates:
-                # create placeholder counterparty for demo without sync
                 cp = Counterparty(
                     source_id=source_id or "manual",
                     onec_ref=f"manual-{row.head_counterparty_name}",
@@ -582,13 +590,20 @@ def _persist_validated_upload(
                 known_cp[cp.name] = cp.id
                 known_cp_ids[cp.name] = [cp.id]
                 candidates = [cp.id]
+            file_price = finite_decimal(row.price)
+            has_file_price = file_price is not None and file_price > 0
+            if len(candidates) > 1 or (sales_upload and not has_file_price):
+                looked_up = candidates if len(candidates) > 1 else candidates[:1]
+                price_pairs.extend((candidate_id, article) for candidate_id in looked_up)
+            prepared.append((row, candidates, article, file_price, has_file_price))
 
-            cp_id = pick_counterparty_for_article(
-                db,
-                candidates,
-                article=article,
-                price=row.price,
-            )
+        averages: dict[tuple[UUID, str], Optional[Decimal]] = {}
+        if price_pairs:
+            nom_index = index_nomenclature_for_articles(db, [article for _, article in price_pairs])
+            averages = batch_avg_realization_prices(db, price_pairs, nom_index)
+
+        for row, candidates, article, file_price, has_file_price in prepared:
+            cp_id = choose_counterparty_by_prices(candidates, article, row.price, averages)
             if not cp_id:
                 continue
 
@@ -604,10 +619,10 @@ def _persist_validated_upload(
                     )
                     continue
 
-            if upload_type in {UploadType.SALES.value, UploadType.BOTH.value, "sales", "both"}:
+            if sales_upload:
                 if period_year is None or period_month is None:
                     raise ValueError("Для продаж нужны period_year и period_month")
-                price = resolve_sale_price(db, cp_id, article, row.price)
+                price = file_price if has_file_price else marked_up_average_price(averages.get((cp_id, article)))
                 if price is None:
                     extra_errors.append(
                         RowError(

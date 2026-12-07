@@ -303,6 +303,18 @@ def test_article_script_variants_latin_cyrillic():
     assert "%К1001009-22%" in patterns
 
 
+def test_catalog_lookup_uses_article_index():
+    from sqlalchemy.dialects import postgresql
+
+    from app.domain.articles import nomenclature_key_filter
+    from app.models import Nomenclature
+
+    statement = Nomenclature.__table__.select().where(nomenclature_key_filter(["С/900-0120"]))
+    sql = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "trim" not in sql.lower()
+    assert "nomenclature.article IN" in sql
+
+
 def test_article_lookup_ignores_letter_case():
     from app.domain.articles import article_lookup_keys
 

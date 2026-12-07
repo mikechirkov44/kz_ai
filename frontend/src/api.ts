@@ -75,6 +75,15 @@ function redirectToLogin() {
   }
 }
 
+export const REPORT_TIMEOUT_MESSAGE = "Сервер не успел посчитать отчёт";
+export const FILE_CHECK_TIMEOUT_MESSAGE = "Сервер не успел проверить файл";
+
+export function fileCheckError(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message : fallback;
+  if (message === REPORT_TIMEOUT_MESSAGE) return FILE_CHECK_TIMEOUT_MESSAGE;
+  return message;
+}
+
 export function parseError(text: string, status: number): string {
   try {
     const json = JSON.parse(text) as { detail?: unknown };
@@ -94,7 +103,7 @@ export function parseError(text: string, status: number): string {
   }
   if (status === 401) return "Сессия истекла — войдите снова";
   if (status === 429) return "Слишком много запросов, подождите минуту";
-  if (status === 504 || /gateway time-out/i.test(text)) return "Сервер не успел посчитать отчёт";
+  if (status === 504 || /gateway time-out/i.test(text)) return REPORT_TIMEOUT_MESSAGE;
   if (text.trimStart().startsWith("<")) return `Ошибка ${status}`;
   return text || `Ошибка ${status}`;
 }

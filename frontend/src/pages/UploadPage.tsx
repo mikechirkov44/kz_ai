@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, downloadFile } from "../api";
+import { api, downloadFile, fileCheckError } from "../api";
 import Checkbox from "../components/Checkbox";
 import DataTable from "../components/DataTable";
 import RowActionsMenu from "../components/RowActionsMenu";
@@ -151,7 +151,7 @@ export default function UploadPage() {
       const json = await api<PreviewResult>("/api/v1/uploads/preview", { method: "POST", body });
       setPreview(json);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка предпросмотра");
+      setError(fileCheckError(err, "Ошибка предпросмотра"));
     } finally {
       setLoading(false);
     }
@@ -189,7 +189,7 @@ export default function UploadPage() {
       setErrorsOpen(hasUploadErrors(json.errors));
       await loadHistory(1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка загрузки");
+      setError(fileCheckError(err, "Ошибка загрузки"));
     } finally {
       setLoading(false);
     }
