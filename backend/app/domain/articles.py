@@ -150,14 +150,20 @@ def article_script_variants(value: Any) -> set[str]:
     return variants
 
 
+def _case_variants(text: str) -> set[str]:
+    """Excel «с/900-0120» and 1C «С/900-0120» are the same article."""
+    return {text, text.casefold(), text.upper()}
+
+
 def article_lookup_keys(value: Any) -> set[str]:
-    """Excel often turns 000001797 into 1797 — accept both."""
+    """Excel often turns 000001797 into 1797 — accept both, and ignore letter case."""
     keys: set[str] = set()
     for norm in article_script_variants(value):
-        keys.add(norm)
-        if norm.isdigit():
-            keys.add(str(int(norm)))
-            keys.add(norm.lstrip("0") or "0")
+        for cased in _case_variants(norm):
+            keys.add(cased)
+            if cased.isdigit():
+                keys.add(str(int(cased)))
+                keys.add(cased.lstrip("0") or "0")
     return keys
 
 
@@ -166,10 +172,12 @@ def barcode_lookup_keys(value: Any) -> set[str]:
     norm = normalize_article(value)
     if not norm:
         return set()
-    keys = {norm}
-    if norm.isdigit() and len(norm) >= 12:
-        keys.add(str(int(norm)))
-        keys.add(norm.lstrip("0") or "0")
+    keys: set[str] = set()
+    for cased in _case_variants(norm):
+        keys.add(cased)
+        if cased.isdigit() and len(cased) >= 12:
+            keys.add(str(int(cased)))
+            keys.add(cased.lstrip("0") or "0")
     return keys
 
 

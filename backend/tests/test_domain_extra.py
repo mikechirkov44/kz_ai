@@ -303,6 +303,38 @@ def test_article_script_variants_latin_cyrillic():
     assert "%К1001009-22%" in patterns
 
 
+def test_article_lookup_ignores_letter_case():
+    from app.domain.articles import article_lookup_keys
+
+    excel = article_lookup_keys("с/900-0120")
+    catalog = article_lookup_keys("С/900-0120")
+    assert excel & catalog
+    assert "С/900-0120" in excel
+    assert "с/900-0120" in catalog
+
+
+def test_excel_article_matches_catalog_despite_case():
+    from app.domain.articles import article_lookup_keys
+
+    records = [
+        {
+            "Головной контрагент": "ТОО Gold",
+            "Артикул": "с/900-0120",
+            "Магазин": "",
+            "Количество": 1,
+        }
+    ]
+    result = validate_upload_dataframe(
+        records,
+        known_counterparties={"ТОО Gold": "1"},
+        known_articles=article_lookup_keys("С/900-0120"),
+        counterparty_shops={"ТОО Gold": set()},
+    )
+    assert result.status == "success"
+    assert result.errors == []
+    assert result.rows[0].article == "с/900-0120"
+
+
 def test_excel_article_trim():
     records = [
         {
