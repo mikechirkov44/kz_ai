@@ -12,7 +12,24 @@ export type HeatmapCell = {
   article: string;
   months_without_sales: number;
   stock_qty: number;
+  sales_qty?: number;
+  turnover_percent?: number;
 };
+
+export type DwellBucket = "0–1 мес." | "2–3" | "4–6" | "7+";
+
+export function dwellBucket(months: number): DwellBucket {
+  if (months <= 1) return "0–1 мес.";
+  if (months <= 3) return "2–3";
+  if (months <= 6) return "4–6";
+  return "7+";
+}
+
+export function heatmapQueryMatch(query: string, ...parts: Array<string | undefined>): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return parts.some((part) => (part || "").toLowerCase().includes(needle));
+}
 
 export function normalizeHeatmapCounterparties(raw: HeatmapCounterpartyInput[]): HeatmapCounterparty[] {
   return raw.map((item, idx) => {

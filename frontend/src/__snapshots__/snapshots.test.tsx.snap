@@ -826,36 +826,85 @@ exports[`snapshots > DwellHeatmap 1`] = `
     class="heatmap-wrap"
   >
     <div
+      class="heatmap-actions"
+    >
+      <input
+        aria-label="Поиск по теплокарте"
+        class="heatmap-search"
+        placeholder="Клиент или артикул"
+        value=""
+      />
+      <label
+        class="heatmap-sort"
+      >
+        Сортировка
+        <select
+          aria-label="Сортировка теплокарты"
+        >
+          <option
+            value="dwell"
+          >
+            По залеживанию
+          </option>
+          <option
+            value="stock"
+          >
+            По остатку
+          </option>
+        </select>
+      </label>
+      <span
+        class="muted"
+      >
+        Клиенты 
+        1
+         из 
+        1
+         · артикулы 
+        1
+         из 
+        1
+      </span>
+    </div>
+    <div
       class="heatmap-legend"
     >
-      <span
+      <button
+        aria-pressed="false"
         class="dwell-fresh"
+        type="button"
       >
         0–1 мес.
          · 
         0
-      </span>
-      <span
+      </button>
+      <button
+        aria-pressed="false"
         class="dwell-warm"
+        type="button"
       >
         2–3
          · 
         0
-      </span>
-      <span
+      </button>
+      <button
+        aria-pressed="false"
         class="dwell-stale"
+        type="button"
       >
         4–6
          · 
         0
-      </span>
-      <span
+      </button>
+      <button
+        aria-pressed="false"
         class="dwell-dead"
+        type="button"
       >
         7+
          · 
         1
-      </span>
+      </button>
     </div>
     <div
       class="heatmap-scroll"
@@ -897,9 +946,21 @@ exports[`snapshots > DwellHeatmap 1`] = `
             </th>
             <td
               class="dwell-dead"
-              title="ТОО Alpha · 000001797: залежалый товар 7 мес., остаток 3"
             >
-              7
+              <button
+                aria-pressed="false"
+                class="heatmap-cell"
+                type="button"
+              >
+                <span>
+                  7
+                   мес.
+                </span>
+                <span>
+                  3
+                   шт.
+                </span>
+              </button>
             </td>
           </tr>
         </tbody>

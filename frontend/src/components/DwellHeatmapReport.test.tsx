@@ -24,7 +24,7 @@ it("uses the chosen base for the heatmap, details and Excel", async () => {
   render(<DwellHeatmapReport sourceId="asil" sourceLabel={(source) => source} />);
 
   expect(await screen.findByText("Клиент Асыл")).toBeTruthy();
-  expect(apiMock).toHaveBeenCalledWith("/api/v1/reports/dwell-heatmap?source_id=asil");
+  expect(apiMock).toHaveBeenCalledWith("/api/v1/reports/dwell-heatmap?source_id=asil&full=1");
   expect(screen.getByText("Клиенты 1 из 16 · артикулы 1 из 13")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Подробный список" }));
   expect(await screen.findByText("Клиент из детализации")).toBeTruthy();

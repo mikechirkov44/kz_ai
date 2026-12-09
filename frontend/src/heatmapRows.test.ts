@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  dwellBucket,
   heatmapCellKey,
   heatmapDuplicateNames,
+  heatmapQueryMatch,
   heatmapRowLabel,
   normalizeHeatmapCounterparties,
 } from "./heatmapRows";
@@ -22,5 +24,14 @@ describe("heatmapRows", () => {
 
   it("accepts a plain name list from older payloads", () => {
     expect(normalizeHeatmapCounterparties(["ТОО Alpha"])).toEqual([{ id: "ТОО Alpha", name: "ТОО Alpha" }]);
+  });
+
+  it("groups dwell months and matches a search fragment", () => {
+    expect(dwellBucket(1)).toBe("0–1 мес.");
+    expect(dwellBucket(3)).toBe("2–3");
+    expect(dwellBucket(6)).toBe("4–6");
+    expect(dwellBucket(7)).toBe("7+");
+    expect(heatmapQueryMatch("коль", "Кольцо золото", "1797")).toBe(true);
+    expect(heatmapQueryMatch("серьг", "Кольцо")).toBe(false);
   });
 });

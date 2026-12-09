@@ -1004,10 +1004,14 @@ def cbr_rates(_: User = Depends(get_current_user)) -> dict:
 def dwell_heatmap(
     manager_id: Optional[UUID] = None,
     source_id: Optional[str] = None,
+    full: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    report = build_dwell_heatmap(db, allowed_ids=_report_scope(db, user, source_id=source_id, manager_id=manager_id))
+    limits = {"max_counterparties": None, "max_articles": None} if full else {}
+    report = build_dwell_heatmap(
+        db, allowed_ids=_report_scope(db, user, source_id=source_id, manager_id=manager_id), **limits
+    )
     write_audit(db, user_id=user.id, action="report_dwell_heatmap")
     db.commit()
     return report

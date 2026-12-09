@@ -33,6 +33,7 @@ const PAGE_SIZE = 50;
 function reportPath(suffix: string, sourceId: string, page?: number) {
   const params = new URLSearchParams();
   if (sourceId) params.set("source_id", sourceId);
+  if (!suffix) params.set("full", "1");
   if (page != null) {
     params.set("page", String(page));
     params.set("page_size", String(PAGE_SIZE));
