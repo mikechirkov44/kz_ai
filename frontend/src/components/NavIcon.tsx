@@ -36,6 +36,7 @@ export const NAV_ICON_BY_PATH: { path: string; end?: boolean; icon: NavIconName 
   { path: "/uploads", icon: "upload" },
   { path: "/registers", icon: "table" },
   { path: "/users", icon: "user" },
+  { path: "/agents", icon: "lock" },
   { path: "/audit", icon: "clipboard" },
   { path: "/admin", icon: "gear" },
   { path: "/settings", icon: "palette" },

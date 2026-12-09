@@ -24,6 +24,7 @@ import HelpPage from "./pages/HelpPage";
 import SettingsPage from "./pages/SettingsPage";
 import UsersPage from "./pages/UsersPage";
 import AuditPage from "./pages/AuditPage";
+import AgentsPage from "./pages/AgentsPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 
 const SIDEBAR_KEY = "sidebar_collapsed";
@@ -57,6 +58,7 @@ const SERVICE: NavItem[] = [
 
 const ADMIN: NavItem[] = [
   { to: "/users", label: "Пользователи", icon: "user", adminOnly: true },
+  { to: "/agents", label: "Внешние агенты", icon: "lock", adminOnly: true },
   { to: "/audit", label: "Аудит", icon: "clipboard", adminOnly: true },
   { to: "/admin", label: "Администрирование", icon: "gear", adminOnly: true },
 ];
@@ -195,6 +197,7 @@ export default function App() {
       <Route path="/counterparties" element={<Private><CounterpartiesCatalogPage /></Private>} />
       <Route path="/documents" element={<Private><DocumentsPage /></Private>} />
       <Route path="/users" element={<Private><UsersPage /></Private>} />
+      <Route path="/agents" element={<Private><AgentsPage /></Private>} />
       <Route path="/audit" element={<Private><AuditPage /></Private>} />
       <Route path="/admin" element={<Private><AdminPage /></Private>} />
       <Route path="/settings" element={<Private><SettingsPage /></Private>} />

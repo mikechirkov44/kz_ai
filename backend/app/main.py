@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import admin, assistant, auth, catalogs, documents, registers, reports, uploads
+from app.api import admin, assistant, auth, catalogs, documents, external_agents, registers, reports, uploads
 from app.bootstrap import (
     ensure_admin_user,
     ensure_client_order_amount_columns,
@@ -113,6 +113,8 @@ app.include_router(assistant.router)
 app.include_router(admin.router)
 app.include_router(catalogs.router)
 app.include_router(documents.router)
+app.include_router(external_agents.admin_router)
+app.include_router(external_agents.agent_router)
 
 
 @app.get("/")

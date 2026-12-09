@@ -471,3 +471,27 @@ class MailSettings(Base, TimestampMixin):
     include_quarterly: Mapped[bool] = mapped_column(Boolean, default=True)
     include_behind: Mapped[bool] = mapped_column(Boolean, default=True)
     include_recommendations: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ExternalAgent(Base, TimestampMixin):
+    """API key for a third-party agent. Scope matches the linked user."""
+
+    __tablename__ = "external_agent"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(128))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    key_prefix: Mapped[str] = mapped_column(String(16))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+
+class ExternalAgentCall(Base):
+    __tablename__ = "external_agent_call"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    agent_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("external_agent.id"), index=True)
+    tool: Mapped[str] = mapped_column(String(64), index=True)
+    filters: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
